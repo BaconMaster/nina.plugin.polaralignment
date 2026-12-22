@@ -400,6 +400,28 @@ namespace NINA.Plugins.PolarAlignment {
                 RaisePropertyChanged();
             }
         }
+
+        public bool CheckMeasurementPositions {
+            get {
+                return Properties.Settings.Default.CheckMeasurementPositions;
+            }
+            set {
+                Properties.Settings.Default.CheckMeasurementPositions = value;
+                CoreUtil.SaveSettings(Properties.Settings.Default);
+                RaisePropertyChanged();
+            }
+        }
+
+        public bool StopBelowHorizon {
+            get {
+                return Properties.Settings.Default.StopBelowHorizon;
+            }
+            set {
+                Properties.Settings.Default.StopBelowHorizon = value;
+                CoreUtil.SaveSettings(Properties.Settings.Default);
+                RaisePropertyChanged();
+            }
+        }
         
         public Color AltitudeErrorColor {
             get {

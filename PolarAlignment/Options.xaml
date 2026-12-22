@@ -24,6 +24,8 @@
     <s:String x:Key="DefaultTargetDistanceToolTip">Default angular separation between the TPPA measurement points during the initial RA-only sweep. Larger values make the mount move farther between the first, second, and third solve.</s:String>
     <s:String x:Key="DefaultSearchRadiusToolTip">Initial plate-solve search radius, in degrees, used by TPPA. The setting is clamped to the range 30 to 180.</s:String>
     <s:String x:Key="MoveTimeoutFactorToolTip">Multiplier applied to the computed automatic RA-move timeout. TPPA calculates the timeout as move distance divided by move rate, then multiplies by this factor.</s:String>
+    <s:String x:Key="CheckMeasurementPositionsToolTip">In automatic mode, TPPA predicts the three measurement points before the mount moves. It warns when one is expected below the horizon of the active profile, or below 0° when the profile has none, and when the sweep is expected to cross the meridian.</s:String>
+    <s:String x:Key="StopBelowHorizonToolTip">When enabled, TPPA ends the run instead of only warning when a measurement point is expected below the horizon. Crossing the meridian never ends the run.</s:String>
     <s:String x:Key="DefaultAzimuthOffsetToolTip">Default azimuth offset used when TPPA creates start coordinates instead of starting from the current position. In the southern hemisphere TPPA applies this offset relative to 180 degrees.</s:String>
     <s:String x:Key="DefaultAltitudeOffsetToolTip">Default altitude offset added when TPPA creates start coordinates instead of starting from the current position.</s:String>
     <s:String x:Key="AlignmentToleranceToolTip">Arcminute threshold used for automatic completion when the reported total error falls at or below it. Decimal values are allowed, e.g. 0.5 for 30 arcseconds. Automated adjustments require this value to be non-zero.</s:String>
@@ -66,6 +68,8 @@
                             <ColumnDefinition />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -529,8 +533,40 @@
                                 TextWrapping="Wrap"
                                 Text="TPPA only measures and reports the alignment error: the selected controller drives the alignment hardware over the NINA message broker, so the run needs it to stay connected. Its correction steps and its settle time are set on the controller." />
                         </Grid>
-                        <Button
+                        <TextBlock
                             Grid.Row="25"
+                            Margin="0,5,0,0"
+                            VerticalAlignment="Center"
+                            Text="Check measurement points before moving?"
+                            ToolTip="{StaticResource CheckMeasurementPositionsToolTip}" />
+                        <CheckBox
+                            Grid.Row="25"
+                            Grid.Column="1"
+                            MinWidth="80"
+                            Margin="5,5,0,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            IsChecked="{Binding CheckMeasurementPositions}"
+                            ToolTip="{StaticResource CheckMeasurementPositionsToolTip}" />
+                        <TextBlock
+                            Grid.Row="26"
+                            Margin="0,5,0,0"
+                            VerticalAlignment="Center"
+                            Text="Stop if a point is below the horizon?"
+                            ToolTip="{StaticResource StopBelowHorizonToolTip}"
+                            Visibility="{Binding CheckMeasurementPositions, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <CheckBox
+                            Grid.Row="26"
+                            Grid.Column="1"
+                            MinWidth="80"
+                            Margin="5,5,0,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            IsChecked="{Binding StopBelowHorizon}"
+                            ToolTip="{StaticResource StopBelowHorizonToolTip}"
+                            Visibility="{Binding CheckMeasurementPositions, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <Button
+                            Grid.Row="27"
                             Margin="0,20,0,0"
                             Command="{Binding ResetSettingsCommand}"
                             ToolTip="{StaticResource ResetSettingsToolTip}">

@@ -818,5 +818,29 @@ namespace NINA.Plugins.PolarAlignment.Properties {
                 this["OAPABacklashPairSchema"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool CheckMeasurementPositions {
+            get {
+                return ((bool)(this["CheckMeasurementPositions"]));
+            }
+            set {
+                this["CheckMeasurementPositions"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool StopBelowHorizon {
+            get {
+                return ((bool)(this["StopBelowHorizon"]));
+            }
+            set {
+                this["StopBelowHorizon"] = value;
+            }
+        }
     }
 }

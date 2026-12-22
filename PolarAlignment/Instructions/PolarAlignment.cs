@@ -285,6 +285,39 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
             }
         }
 
+        /// <summary>
+        /// Predicts the measurement points that are still ahead and warns when one is below the horizon or when the
+        /// sweep crosses the meridian. Ends the run when a point is below the horizon and the user asked for that.
+        /// </summary>
+        private void CheckMeasurementPositions(TopocentricCoordinates start, bool eastDirection, int sweeps, int firstNumber) {
+            if (!Properties.Settings.Default.CheckMeasurementPositions || start == null) {
+                return;
+            }
+
+            var positions = MeasurementPositionCheck.Predict(start.Altitude.Degree, start.Azimuth.Degree, Latitude.Degree, TargetDistance, eastDirection, sweeps, firstNumber);
+            foreach (var position in positions) {
+                Logger.Info($"Expected measurement point {position.Number}: Altitude {position.AltitudeDegrees:0.0}°, Azimuth {position.AzimuthDegrees:0.0}°, Hour angle {position.HourAngleDegrees:0.0}°");
+            }
+
+            var horizon = profileService.ActiveProfile.AstrometrySettings.Horizon;
+            var belowHorizon = MeasurementPositionCheck.FindPositionsBelowHorizon(positions, horizon == null ? null : horizon.GetAltitude);
+            if (belowHorizon.Count > 0 && Properties.Settings.Default.StopBelowHorizon) {
+                throw new SequenceEntityFailedException(string.Join(Environment.NewLine, belowHorizon));
+            }
+
+            var warnings = belowHorizon.ToList();
+            var meridianCrossing = MeasurementPositionCheck.FindMeridianCrossing(positions);
+            if (meridianCrossing != null) {
+                warnings.Add(meridianCrossing);
+            }
+
+            if (warnings.Count > 0) {
+                var message = string.Join(Environment.NewLine, warnings);
+                Logger.Warning(message);
+                Notification.ShowWarning(message);
+            }
+        }
+
         private async Task<PlateSolveResult> AutomatedNextPoint(IProgress<ApplicationStatus> progress, CancellationToken token) {
             PlateSolveResult solve;
             var totalDistance = (double)TargetDistance;
@@ -501,6 +534,10 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                             External controller connected: {BridgeHub.Instance?.IsControllerPresent == true}
                         """);
 
+                    if (!ManualMode) {
+                        CheckMeasurementPositions(StartFromCurrentPosition ? currentPosition : Coordinates.Coordinates, EastDirection, sweeps: 2, firstNumber: 1);
+                    }
+
                     // Stored in the field, not a local: the cancel path closes this session through
                     // CloseBridgeSessionAsync, which is what asks the controller to stop.
                     // The run helper is created with the token source of the alignment run itself, so a controller
@@ -583,6 +620,15 @@ namespace NINA.Plugins.PolarAlignment.Instructions {
                     Logger.Info($"Second measurement point {solve2.Coordinates} - Vector: {position2.Vector} - Position Angle: {position2.PositionAngle}{point2MountInfoString}");
 
                     TPAPAVM.ActivateThirdStep();
+
+                    if (!ManualMode && point1MountInfo.Connected && point2MountInfo.Connected) {
+                        // Which way a driver turns for a positive rate is up to the driver, so the direction is taken from the first sweep.
+                        var movedEast = Math.Sin((point2MountInfo.RightAscension - point1MountInfo.RightAscension) * Math.PI / 12) > 0;
+                        if (movedEast != EastDirection) {
+                            Logger.Warning($"The mount moved {(movedEast ? "East" : "West")} although the direction is set to {(EastDirection ? "East" : "West")}. Checking the next measurement point again.");
+                            CheckMeasurementPositions(telescopeMediator.GetCurrentPosition().Transform(Latitude, Longitude), movedEast, sweeps: 1, firstNumber: 2);
+                        }
+                    }
 
 
                     PlateSolveResult solve3 = null;

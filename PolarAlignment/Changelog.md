@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 2.2.10.0
+
+- Added a check of the three measurement points before the mount moves in automatic mode. TPPA warns when a point is expected below the horizon of the active profile, or when the sweep is expected to cross the meridian. The check can be turned off in the plugin options.
+- Added an option to end the run instead of only warning when a measurement point is expected below the horizon. It is off by default.
+
 ## Version 2.2.9.0
 
 - Converted weather relative humidity from percent (0–100%) to the 0–1 fraction expected by atmospheric refraction calculations, with fallback for invalid readings.
