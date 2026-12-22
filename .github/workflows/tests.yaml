@@ -21,4 +21,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: dotnet test NINA.Plugins.PolarAlignment.Test/NINA.Plugins.PolarAlignment.Test.csproj -c Release -p:PostBuildEvent= --logger "console;verbosity=normal"
+      - run: dotnet build NINA.Plugins.PolarAlignment.Test/NINA.Plugins.PolarAlignment.Test.csproj -c Release -p:PostBuildEvent=
+      # NINA's astrometry needs the planetary ephemeris, which the test project does not copy to its output
+      - run: Copy-Item NINA.Plugins.PolarAlignment.Test/External/JPLEPH NINA.Plugins.PolarAlignment.Test/bin/Release/net8.0-windows/External/JPLEPH
+      - run: dotnet test NINA.Plugins.PolarAlignment.Test/NINA.Plugins.PolarAlignment.Test.csproj -c Release --no-build --logger "console;verbosity=normal"
