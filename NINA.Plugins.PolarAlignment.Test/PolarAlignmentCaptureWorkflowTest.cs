@@ -14,6 +14,7 @@ using NINA.PlateSolving.Interfaces;
 using NINA.Plugin.Interfaces;
 using NINA.Profile.Interfaces;
 using NUnit.Framework;
+using System.IO;
 using System.Reflection;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -213,14 +214,122 @@ namespace NINA.Plugins.PolarAlignment.Test {
             commandedRates.Last().Should().Be(0.0);
         }
 
+        [TestCase(true, true, 60, true)]
+        [TestCase(true, false, 60, false)]
+        [TestCase(false, true, 60, false)]
+        [TestCase(true, true, 10, false)]
+        public async Task Execute_WhenAPointIsBelowTheHorizon_OnlyStopsBeforeSlewingWhenAskedTo(bool check, bool stop, int horizonAltitude, bool expectStop) {
+            using var cts = new CancellationTokenSource();
+            var slewed = false;
+            var telescopeMediator = Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo { Connected = true, CanMovePrimaryAxis = true };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => new Coordinates(Angle.ByDegree(100), Angle.ByDegree(45), Epoch.J2000);
+                handlers[nameof(ITelescopeMediator.SlewToCoordinatesAsync)] = _ => {
+                    slewed = true;
+                    return Task.FromResult(true);
+                };
+            });
+            var imagingMediator = Stub.For<IImagingMediator>(handlers => {
+                handlers[nameof(IImagingMediator.CaptureAndPrepareImage)] = _ => {
+                    cts.Cancel();
+                    return Task.FromCanceled<IRenderedImage>(cts.Token);
+                };
+            });
+            var horizon = CustomHorizon.FromReader_Standard(new StringReader($"0 {horizonAltitude}\n360 {horizonAltitude}"));
+            var settings = Properties.Settings.Default;
+            var (previousCheck, previousStop) = (settings.CheckMeasurementPositions, settings.StopBelowHorizon);
+            try {
+                settings.CheckMeasurementPositions = check;
+                settings.StopBelowHorizon = stop;
+                var polarAlignment = CreatePolarAlignment(telescopeMediator, imagingMediator, horizon: horizon);
+                polarAlignment.ManualMode = false;
+                polarAlignment.StartFromCurrentPosition = false;
+
+                var act = async () => await polarAlignment.Execute(new Progress<ApplicationStatus>(), cts.Token);
+
+                if (expectStop) {
+                    (await act.Should().ThrowAsync<SequenceEntityFailedException>()).WithMessage("Measurement point 1 is expected below the horizon*");
+                } else {
+                    await act.Should().ThrowAsync<OperationCanceledException>();
+                }
+                slewed.Should().Be(!expectStop);
+            } finally {
+                settings.CheckMeasurementPositions = previousCheck;
+                settings.StopBelowHorizon = previousStop;
+            }
+        }
+
+        [Test]
+        public async Task Execute_WhenTheMountMovesOppositeToTheSetDirection_ChecksTheLastPointAgain() {
+            using var cts = new CancellationTokenSource();
+            // The start is far above the horizon, so only the azimuth the mount really turns to is blocked.
+            var start = new TopocentricCoordinates(Angle.ByDegree(180), Angle.ByDegree(50), Angle.ByDegree(48), Angle.ByDegree(7), 250d, new NINA.Core.Utility.SystemDateTime()).Transform(Epoch.JNOW);
+            var mountRa = start.RADegrees;
+            var sweeps = 0;
+            var bitmap = BitmapSource.Create(100, 100, 96, 96, PixelFormats.Gray8, null, new byte[10000], 100);
+            bitmap.Freeze();
+            var renderedImage = Stub.For<IRenderedImage>(handlers => {
+                handlers[nameof(IRenderedImage.Image)] = _ => bitmap;
+            });
+            var imagingMediator = Stub.For<IImagingMediator>(handlers => {
+                handlers[nameof(IImagingMediator.CaptureAndPrepareImage)] = _ => Task.FromResult(renderedImage);
+            });
+            var imageSolver = Stub.For<IImageSolver>(handlers => {
+                handlers[nameof(IImageSolver.Solve)] = _ => Task.FromResult(new PlateSolveResult { Success = true, Coordinates = start });
+            });
+            var plateSolverFactory = Stub.For<IPlateSolverFactory>(handlers => {
+                handlers[nameof(IPlateSolverFactory.GetImageSolver)] = _ => imageSolver;
+            });
+            var telescopeMediator = Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo {
+                    Connected = true,
+                    CanMovePrimaryAxis = true,
+                    PrimaryAxisRates = new List<(double, double)> { (0.0, 5.0) },
+                    RightAscension = mountRa / 15,
+                    Declination = start.Dec
+                };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => new Coordinates(Angle.ByDegree(mountRa), Angle.ByDegree(start.Dec), Epoch.JNOW);
+                handlers[nameof(ITelescopeMediator.MoveAxis)] = args => {
+                    if (args.Length > 1 && args[1] is double rate && rate != 0) {
+                        sweeps++;
+                        mountRa -= Math.Sign(rate) * 20.0;
+                    }
+                    return null;
+                };
+            });
+            // Blocks the west beyond the second point, which an eastward sweep would never reach.
+            var horizon = CustomHorizon.FromReader_Standard(new StringReader("0 10\n215 10\n216 80\n350 80\n351 10\n360 10"));
+            var settings = Properties.Settings.Default;
+            var (previousCheck, previousStop) = (settings.CheckMeasurementPositions, settings.StopBelowHorizon);
+            try {
+                settings.CheckMeasurementPositions = true;
+                settings.StopBelowHorizon = true;
+                var polarAlignment = CreatePolarAlignment(telescopeMediator, imagingMediator, plateSolverFactory: plateSolverFactory, horizon: horizon);
+                polarAlignment.ManualMode = false;
+                polarAlignment.StartFromCurrentPosition = true;
+                polarAlignment.EastDirection = true;
+                polarAlignment.TargetDistance = 20;
+
+                var act = async () => await polarAlignment.Execute(new Progress<ApplicationStatus>(), cts.Token);
+
+                (await act.Should().ThrowAsync<SequenceEntityFailedException>()).WithMessage("Measurement point 3 is expected below the horizon*");
+                sweeps.Should().Be(1, "the second sweep must not start");
+            } finally {
+                settings.CheckMeasurementPositions = previousCheck;
+                settings.StopBelowHorizon = previousStop;
+            }
+        }
+
         private static Instructions.PolarAlignment CreatePolarAlignment(ITelescopeMediator telescopeMediator,
                                                                         IImagingMediator imagingMediator,
                                                                         IPlateSolverFactory? plateSolverFactory = null,
-                                                                        short profileBinning = 1) {
+                                                                        short profileBinning = 1,
+                                                                        CustomHorizon? horizon = null) {
             var astrometrySettings = Stub.For<IAstrometrySettings>(handlers => {
                 handlers[nameof(IAstrometrySettings.Latitude)] = _ => 48d;
                 handlers[nameof(IAstrometrySettings.Longitude)] = _ => 7d;
                 handlers[nameof(IAstrometrySettings.Elevation)] = _ => 250d;
+                handlers[nameof(IAstrometrySettings.Horizon)] = _ => horizon;
             });
             var cameraSettings = Stub.For<ICameraSettings>(handlers => {
                 handlers[nameof(ICameraSettings.PixelSize)] = _ => 3.76d;

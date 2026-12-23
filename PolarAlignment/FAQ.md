@@ -102,6 +102,12 @@ The initial plate-solve search radius, in degrees. It should be large enough to 
 **Axis move timeout factor**  
 Multiplier applied to the automatic RA-move timeout. TPPA computes the timeout from move distance and move rate, then multiplies it by this factor.
 
+**Check measurement points before moving?**  
+In automatic mode, TPPA predicts the three measurement points before the mount moves. It warns when one is expected below the horizon of the active profile, or below 0° when the profile has none, and when the sweep is expected to cross the meridian. The prediction assumes a roughly polar aligned mount. It is not available in manual mode, because TPPA does not control the movement there. If the mount turns out to move opposite to the configured direction, TPPA checks the last measurement point again before it moves on.
+
+**Stop if a point is below the horizon?**  
+When enabled, TPPA ends the run instead of only warning when a measurement point is expected below the horizon. Crossing the meridian never ends the run.
+
 **Default azimuth offset from pole**  
 The default azimuth offset used when TPPA creates a start position instead of starting from the current position.
 
