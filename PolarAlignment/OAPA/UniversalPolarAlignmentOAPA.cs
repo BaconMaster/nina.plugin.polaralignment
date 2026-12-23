@@ -317,12 +317,16 @@ namespace NINA.Plugins.PolarAlignment.OAPA {
         }
 
         // "!" decelerates both axes to a halt (firmware 1.2.1+); older firmware
-        // replies a single "error" line and ignores it, so sending is always safe. The wire lock lets
+        // replies a single "error" line and ignores it, which counts as a failed stop. The wire lock lets
         // this land between the status polls of a move in progress; the move's wait
         // loop then sees Idle short of target and exits gracefully.
         public override bool SupportsStop => true;
 
         public override void RequestStop() => TryRequestStop();
+
+        // "error" from the reference firmware, "ERR: <reason>" from others.
+        protected override bool IsRefusal(string reply) =>
+            reply != null && reply.TrimStart().StartsWith("err", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Sends the halt and says whether it got through, which the shared signature cannot.
@@ -339,7 +343,7 @@ namespace NINA.Plugins.PolarAlignment.OAPA {
             try {
                 var response = ExecuteWireCommand("!");
                 Logger.Info($"Stop requested (response: {response?.Trim()})");
-                return true;
+                return !IsRefusal(response);
             } catch (Exception ex) {
                 Logger.Error($"Failed to request stop: {ex.Message}");
                 return false;

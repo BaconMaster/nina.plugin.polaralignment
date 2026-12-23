@@ -35,6 +35,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
             public Action<string> OnCommand = _ => { };
             /// <summary>Invoked before answering each "?" poll, e.g. to advance a simulated move.</summary>
             public Action OnPoll = () => { };
+            /// <summary>The reply to every non-status command line.</summary>
+            public Func<string, string> Reply = _ => "ok";
 
             public bool IsOpen => true;
 
@@ -46,7 +48,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                     pending.Enqueue("ok");
                 } else {
                     OnCommand(text);
-                    pending.Enqueue("ok");
+                    pending.Enqueue(Reply(text));
                 }
             }
 
@@ -209,6 +211,73 @@ namespace NINA.Plugins.PolarAlignment.Test {
             Func<Task> act = () => oapa.MoveRelative(Axis.XAxis, 1000, 1.5f, CancellationToken.None);
 
             await act.Should().ThrowAsync<TimeoutException>();
+            link.Commands.Last().Should().Be("!", "a motor that looks stuck must not be left running");
+        }
+
+        private static Task Move(TestableOapa oapa, bool relative, CancellationToken token) => relative
+            ? oapa.MoveRelative(Axis.XAxis, 1000, 100f, token)
+            : oapa.MoveAbsolute(Axis.XAxis, 1000, 100f, token);
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task CancellingAMove_StopsTheMotors(bool relative) {
+            var link = Link();
+            var oapa = Connect(link);
+            using var cts = new CancellationTokenSource();
+            link.OnCommand = cmd => { if (cmd.StartsWith("$J=")) { link.State = "Run"; } };
+            link.OnPoll = () => {
+                if (link.State != "Run") { return; }
+                link.X += 5f;
+                if (link.X >= 10f) { cts.Cancel(); }
+            };
+            link.Writes.Clear();
+
+            Func<Task> act = () => Move(oapa, relative, cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            link.Commands.Should().HaveCount(2);
+            link.Commands.First().Should().StartWith("$J=");
+            link.Commands.Last().Should().Be("!", "the controller finishes the move unless it is told to stop");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task AMoveCancelledBeforeItStarts_IsNeverSent(bool relative) {
+            var link = Link();
+            var oapa = Connect(link);
+            link.Writes.Clear();
+
+            Func<Task> act = () => Move(oapa, relative, new CancellationToken(true));
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            link.Commands.Should().BeEmpty();
+        }
+
+        [TestCase(true, "ERR: Y limit [-4500..4500]")]
+        [TestCase(false, "ERR: Y limit [-4500..4500]")]
+        [TestCase(true, "error")]
+        public async Task ARefusedMove_IsNotReportedAsDone(bool relative, string reply) {
+            var link = Link();
+            var oapa = Connect(link);
+            link.Reply = cmd => cmd.StartsWith("$J=") ? reply : "ok";
+            var before = oapa.XLastDirection;
+
+            Func<Task> act = () => relative
+                ? oapa.MoveRelative(Axis.XAxis, 1000, before == LastDirection.Positive ? -1f : 1f, CancellationToken.None)
+                : Move(oapa, false, CancellationToken.None);
+
+            (await act.Should().ThrowAsync<MoveRefusedException>()).WithMessage($"*{reply}*");
+            oapa.XLastDirection.Should().Be(before, "nothing moved, so the gears still rest on the same side");
+        }
+
+        [TestCase("ERR")]
+        [TestCase("error")]
+        public void AStopTheControllerDoesNotKnow_IsReportedAsFailed(string reply) {
+            var link = Link();
+            var oapa = Connect(link);
+            link.Reply = _ => reply;
+
+            oapa.TryRequestStop().Should().BeFalse("the axis is still moving");
         }
     }
 }

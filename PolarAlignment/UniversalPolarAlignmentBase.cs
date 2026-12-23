@@ -255,6 +255,10 @@ namespace NINA.Plugins.PolarAlignment {
 
         public virtual void RequestStop() { }
 
+        // Whether the reply to a command says the controller did not carry it out. Opt-in per
+        // system, as each one words its replies its own way.
+        protected virtual bool IsRefusal(string reply) => false;
+
         public async Task MoveRelative(Axis axis, int speed, float position, CancellationToken token) {
             await semaphore.WaitAsync(token);
             try {
@@ -282,16 +286,31 @@ namespace NINA.Plugins.PolarAlignment {
                 var commandedSteps = position * gearRatio;
                 var target = RoundTarget(checkProperty() + commandedSteps);
 
-                RecordEngagement(axis, position);
-
                 var command = $"$J=G91G21{axisCommand}{commandedSteps.ToString(CultureInfo.InvariantCulture)}F{speed.ToString(CultureInfo.InvariantCulture)}";
-                Logger.Info($"Sending command: {command}");
-                var ok = ExecuteWireCommand(command);
-                Logger.Info($"Response: {ok}");
-
-                await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
+                await ExecuteMove(axis, command, position, checkProperty, target, speed, gearRatio, token);
             } finally {
                 semaphore.Release();
+            }
+        }
+
+        private async Task ExecuteMove(Axis axis, string command, float travel, Func<float> checkProperty, float target, int speed, float gearRatio, CancellationToken token) {
+            var previousDirection = LastDirectionOf(axis);
+            RecordEngagement(axis, travel);
+            try {
+                Logger.Info($"Sending command: {command}");
+                var response = ExecuteWireCommand(command);
+                Logger.Info($"Response: {response}");
+                if (IsRefusal(response)) {
+                    RecordEngagement(axis, previousDirection == LastDirection.Positive ? 1 : -1);
+                    throw new MoveRefusedException($"{SystemName} refused the move: {response.Trim()}");
+                }
+
+                await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
+            } catch (Exception ex) when (SupportsStop && ex is not MoveRefusedException) {
+                // The controller finishes a move on its own. Once nobody waits for it any more -
+                // cancelled, stuck, timed out - it has to be told to stop.
+                RequestStop();
+                throw;
             }
         }
 
@@ -366,12 +385,7 @@ namespace NINA.Plugins.PolarAlignment {
                     Axis.YAxis => position - YPosition1,
                     _ => position - ZPosition1,
                 };
-                RecordEngagement(axis, travel);
-
                 var command = $"$J=G53{axisCommand}{rawTarget.ToString(CultureInfo.InvariantCulture)}F{speed.ToString(CultureInfo.InvariantCulture)}";
-                Logger.Info($"Sending command: {command}");
-                var ok = ExecuteWireCommand(command);
-                Logger.Info($"Response: {ok}");
 
                 Func<float> checkProperty = axis switch {
                     Axis.XAxis => () => XPosition,
@@ -380,7 +394,7 @@ namespace NINA.Plugins.PolarAlignment {
                     _ => throw new ArgumentException("Invalid Axis"),
                 };
 
-                await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
+                await ExecuteMove(axis, command, travel, checkProperty, target, speed, gearRatio, token);
             } finally {
                 semaphore.Release();
             }

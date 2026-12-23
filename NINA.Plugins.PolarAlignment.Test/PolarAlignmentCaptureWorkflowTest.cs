@@ -214,6 +214,84 @@ namespace NINA.Plugins.PolarAlignment.Test {
             commandedRates.Last().Should().Be(0.0);
         }
 
+        /// <summary>A mount that turns at the commanded rate, 10 times faster than real time, until told otherwise.</summary>
+        private sealed class SweepingMount {
+            public readonly List<double> Rates = new();
+            public List<(double, double)> SupportedRates = new() { (0.0, 5.0) };
+            public bool Jammed;
+            public Action OnPosition = () => { };
+            private double ra = 100.0;
+
+            public ITelescopeMediator Mediator => Stub.For<ITelescopeMediator>(handlers => {
+                handlers[nameof(ITelescopeMediator.GetInfo)] = _ => new TelescopeInfo {
+                    Connected = true,
+                    CanMovePrimaryAxis = true,
+                    PrimaryAxisRates = SupportedRates
+                };
+                handlers[nameof(ITelescopeMediator.GetCurrentPosition)] = _ => {
+                    if (Rates.Count > 0) { OnPosition(); }
+                    if (!Jammed) { ra += Rates.LastOrDefault(); }
+                    return new Coordinates(Angle.ByDegree(ra), Angle.ByDegree(45.0), Epoch.J2000);
+                };
+                handlers[nameof(ITelescopeMediator.MoveAxis)] = args => {
+                    Rates.Add((double)args[1]!);
+                    return null;
+                };
+            });
+        }
+
+        private static Task Sweep(SweepingMount mount, double distance, double rate, CancellationToken token = default) {
+            var polarAlignment = CreatePolarAlignment(mount.Mediator, Stub.For<IImagingMediator>());
+            polarAlignment.EastDirection = false;
+            var moveToNextPoint = typeof(Instructions.PolarAlignment).GetMethod("MoveToNextPoint", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            return (Task)moveToNextPoint.Invoke(polarAlignment, new object[] { distance, rate, new Progress<ApplicationStatus>(), token })!;
+        }
+
+        [Test]
+        public async Task MoveToNextPoint_WhenCancelledMidSweep_StopsTheMount() {
+            using var cts = new CancellationTokenSource();
+            var mount = new SweepingMount { OnPosition = cts.Cancel };
+
+            Func<Task> act = () => Sweep(mount, 90, 3, cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            mount.Rates.Should().HaveCountGreaterThan(1);
+            mount.Rates.Last().Should().Be(0);
+        }
+
+        [Test]
+        public async Task MoveToNextPoint_WhenThePositionCannotBeRead_StopsTheMount() {
+            var mount = new SweepingMount { OnPosition = () => throw new IOException("the mount is gone") };
+
+            Func<Task> act = () => Sweep(mount, 90, 3);
+
+            await act.Should().ThrowAsync<IOException>();
+            mount.Rates.Should().HaveCountGreaterThan(1);
+            mount.Rates.Last().Should().Be(0);
+        }
+
+        [Test]
+        public async Task MoveToNextPoint_WhenTheMountDoesNotTurn_GivesUpAndStopsIt() {
+            var mount = new SweepingMount { Jammed = true };
+
+            await Sweep(mount, 1, 5).WaitAsync(TimeSpan.FromSeconds(30));
+
+            mount.Rates.Should().Equal(-5, 0);
+        }
+
+        [TestCase(2.0, 2.0)]
+        [TestCase(2.5, 2.0)]
+        [TestCase(3.5, 3.5)]
+        [TestCase(9.0, 4.0)]
+        [TestCase(0.01, 0.1)]
+        public async Task MoveToNextPoint_OnlyCommandsRatesTheMountSupports(double requested, double expected) {
+            var mount = new SweepingMount { SupportedRates = new List<(double, double)> { (0.1, 2.0), (3.0, 4.0) } };
+
+            await Sweep(mount, 1, requested);
+
+            mount.Rates.Should().Equal(-expected, 0);
+        }
+
         [TestCase(true, true, 60, true)]
         [TestCase(true, false, 60, false)]
         [TestCase(false, true, 60, false)]
