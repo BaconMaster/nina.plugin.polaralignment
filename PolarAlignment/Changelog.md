@@ -1,7 +1,10 @@
 # Changelog
 
-## Version 2.2.10.1
+## Version 2.2.11.0
 
+- OAPA: a move that is cancelled, stuck or timed out now stops the motors. Until now TPPA only stopped waiting and the controller finished the move on its own.
+- OAPA: a move the controller refuses, for example because it goes past a travel limit, is now reported as an error instead of a success.
+- OAPA: Stop now says so when the controller answers it with an error. Until now it looked like the motors had stopped.
 - Removed the message at every start that an external alignment system is available. It is still in the list of alignment systems and in the log.
 
 ## Version 2.2.10.0
