@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 2.2.11.0
+
+- OAPA: a move that is cancelled, stuck or timed out now stops the motors. Until now TPPA only stopped waiting and the controller finished the move on its own.
+- OAPA: a move the controller refuses, for example because it goes past a travel limit, is now reported as an error instead of a success.
+- OAPA: Stop now says so when the controller answers it with an error. Until now it looked like the motors had stopped.
+
 ## Version 2.2.10.0
 
 - Added a check of the three measurement points before the mount moves in automatic mode. TPPA warns when a point is expected below the horizon of the active profile, or when the sweep is expected to cross the meridian. The check can be turned off in the plugin options.
