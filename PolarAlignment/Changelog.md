@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 2.2.10.1
+
+- Removed the message at every start that an external alignment system is available. It is still in the list of alignment systems and in the log.
+
 ## Version 2.2.10.0
 
 - Added a check of the three measurement points before the mount moves in automatic mode. TPPA warns when a point is expected below the horizon of the active profile, or when the sweep is expected to cross the meridian. The check can be turned off in the plugin options.
