@@ -17,6 +17,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
             public float X;
             public float Y;
             public string State = "Idle";
+            /// <summary>Off, the axis slows down after "!" and OnPoll says when it rests, as the firmware does.</summary>
+            public bool StopsAtOnce = true;
             public Action OnPoll = () => { };
             public bool IsOpen => true;
 
@@ -30,7 +32,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                 Commands.Add(text);
                 if (text.StartsWith("$J=G53X")) { State = "Run"; }
                 if (text.StartsWith("$J=G53Y")) { Y = 0; }
-                if (text == "!") { State = "Idle"; }
+                if (text == "!" && StopsAtOnce) { State = "Idle"; }
                 pending.Enqueue("ok");
             }
 
@@ -71,6 +73,33 @@ namespace NINA.Plugins.PolarAlignment.Test {
             link.Commands.Should().NotContain(c => c.StartsWith("$J=G53Y"), "the user asked everything to stop");
             link.State.Should().Be("Idle");
             vm.IsNotMoving.Should().BeTrue("the panel is usable again");
+        }
+
+        [Test]
+        public async Task StopWhileTheAxisSlowsDown_KeepsThePanelLockedUntilItRests() {
+            var (vm, link) = await AwayFromHome();
+            var moving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pollsToRest = 4;
+            link.StopsAtOnce = false;
+            link.OnPoll = () => {
+                if (link.State != "Run") { return; }
+                if (link.Commands.Contains("!") && --pollsToRest == 0) { link.State = "Idle"; return; }
+                link.X -= 100f;
+                moving.TrySetResult();
+            };
+            var stateWhenUnlocked = "";
+            vm.PropertyChanged += (_, e) => {
+                if (e.PropertyName == nameof(vm.IsNotMoving) && vm.IsNotMoving) { stateWhenUnlocked = link.State; }
+            };
+
+            var goingHome = vm.GoHome(CancellationToken.None);
+            await moving.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            vm.StopMotionCommand.Execute(null);
+            await goingHome.WaitAsync(TimeSpan.FromSeconds(10));
+
+            stateWhenUnlocked.Should().Be("Idle", "Set home would save a position the axis is still leaving");
+            link.Commands.Should().ContainSingle(c => c == "!");
+            link.Commands.Should().NotContain(c => c.StartsWith("$J=G53Y"));
         }
 
         [Test]
