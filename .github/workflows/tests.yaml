@@ -1,0 +1,33 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          lfs: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build NINA.Plugins.PolarAlignment.Test/NINA.Plugins.PolarAlignment.Test.csproj -c Release -p:PostBuildEvent=
+      # Uploaded before the tests, so a test build can be tried in N.I.N.A. whatever their result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThreePointPolarAlignment
+          path: |
+            NINA.Plugins.PolarAlignment.Test/bin/Release/net8.0-windows/NINA.Plugins.PolarAlignment.dll
+            NINA.Plugins.PolarAlignment.Test/bin/Release/net8.0-windows/NINA.Plugins.PolarAlignment.pdb
+          if-no-files-found: error
+      - run: dotnet test NINA.Plugins.PolarAlignment.Test/NINA.Plugins.PolarAlignment.Test.csproj -c Release --no-build --logger "console;verbosity=normal"
