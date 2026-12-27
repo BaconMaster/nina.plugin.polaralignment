@@ -26,6 +26,7 @@ namespace NINA.Plugins.PolarAlignment.OAPA {
         private string lastControllerPhase = "";
         private DateTime? lastTppaReadingUtc;
         private CancellationTokenSource calibrationCts;
+        private CancellationTokenSource goHomeCts;
 
         /// <summary>The plugin's eyes for a calibration without a polar alignment: capture and plate-solve.</summary>
         protected IOapaCalibrationSolver calibrationSolver;
@@ -1081,6 +1082,8 @@ namespace NINA.Plugins.PolarAlignment.OAPA {
         [RelayCommand(CanExecute = nameof(CanStopMotion))]
         private void StopMotion() {
             calibrationCts?.Cancel();
+            // A stopped move ends without an error, so Go home would go on with its next axis.
+            try { goHomeCts?.Cancel(); } catch (ObjectDisposedException) { }
             if (upa is not UniversalPolarAlignmentOAPA oapa) { return; }
             if (oapa.TryRequestStop()) { return; }
 
@@ -1145,20 +1148,23 @@ namespace NINA.Plugins.PolarAlignment.OAPA {
         [RelayCommand(CanExecute = nameof(CanGoHome))]
         public async Task GoHome(CancellationToken token) {
             var azimuthArrived = false;
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            goHomeCts = cts;
             try {
                 await RunOnUi(() => IsNotMoving = false);
                 var targetX = homeXController / XGearRatio;
                 var targetY = homeYController / YGearRatio;
                 Logger.Info($"OAPA moving to home position X={targetX:F2}, Y={targetY:F2} (controller {homeXController:F0}/{homeYController:F0})");
-                await upa.MoveAbsolute(Axis.XAxis, XSpeed, targetX, token).ConfigureAwait(false);
+                await upa.MoveAbsolute(Axis.XAxis, XSpeed, targetX, cts.Token).ConfigureAwait(false);
                 azimuthArrived = true;
-                await upa.MoveAbsolute(Axis.YAxis, YSpeed, targetY, token).ConfigureAwait(false);
+                await upa.MoveAbsolute(Axis.YAxis, YSpeed, targetY, cts.Token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 Logger.Info($"OAPA move to home cancelled; {Arrived(azimuthArrived)}");
             } catch (Exception ex) {
                 Logger.Error(ex);
                 Notification.ShowError($"Failed to move to home position: {ex.Message} ({Arrived(azimuthArrived)})");
             } finally {
+                goHomeCts = null;
                 await RunOnUi(() => IsNotMoving = true);
             }
         }

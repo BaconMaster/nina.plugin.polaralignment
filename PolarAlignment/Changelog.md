@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 2.2.12.0
+
+- OAPA: the STOP button now ends Go home. Previously it stopped the azimuth, and then the altitude started to move.
+
 ## Version 2.2.11.0
 
 - OAPA: a move that the controller answers with an error is now reported as an error. Previously it counted as done.
