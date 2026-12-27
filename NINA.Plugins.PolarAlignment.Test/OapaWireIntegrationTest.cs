@@ -35,6 +35,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
             public Action<string> OnCommand = _ => { };
             /// <summary>Invoked before answering each "?" poll, e.g. to advance a simulated move.</summary>
             public Action OnPoll = () => { };
+            /// <summary>The reply to every non-status command line.</summary>
+            public Func<string, string> Reply = _ => "ok";
 
             public bool IsOpen => true;
 
@@ -46,7 +48,7 @@ namespace NINA.Plugins.PolarAlignment.Test {
                     pending.Enqueue("ok");
                 } else {
                     OnCommand(text);
-                    pending.Enqueue("ok");
+                    pending.Enqueue(Reply(text));
                 }
             }
 
@@ -248,6 +250,34 @@ namespace NINA.Plugins.PolarAlignment.Test {
             link.Commands.Should().HaveCount(2);
             link.Commands.First().Should().StartWith("$J=");
             link.Commands.Last().Should().Be("!", "the controller finishes the move unless it is told to stop");
+        }
+
+        [TestCase(true, "error")]
+        [TestCase(false, "error")]
+        [TestCase(true, "ERR: Y limit [-4500..4500]")]
+        public async Task ARefusedMove_IsNotReportedAsDone(bool relative, string reply) {
+            var link = Link();
+            var oapa = Connect(link);
+            link.Reply = cmd => cmd.StartsWith("$J=") ? reply : "ok";
+            var before = oapa.XLastDirection;
+            var opposite = before == LastDirection.Positive ? -1f : 1f;
+
+            Func<Task> act = () => relative
+                ? oapa.MoveRelative(Axis.XAxis, 1000, opposite, CancellationToken.None)
+                : oapa.MoveAbsolute(Axis.XAxis, 1000, opposite, CancellationToken.None);
+
+            (await act.Should().ThrowAsync<MoveRefusedException>()).WithMessage($"*{reply}*");
+            oapa.XLastDirection.Should().Be(before, "nothing moved, so the gears still rest on the same side");
+        }
+
+        [TestCase("error")]
+        [TestCase("ERR")]
+        public void AStopTheControllerAnswersWithAnError_IsReportedAsFailed(string reply) {
+            var link = Link();
+            var oapa = Connect(link);
+            link.Reply = _ => reply;
+
+            oapa.TryRequestStop().Should().BeFalse("the axis is still moving");
         }
     }
 }

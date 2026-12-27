@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 2.2.11.0
+
+- OAPA: a move that the controller answers with an error is now reported as an error. Previously it counted as done.
+- OAPA: the STOP button now shows the "Stop was not delivered" warning when the controller answers the stop command with an error. Previously that counted as a delivered stop.
+
 ## Version 2.2.10.0
 
 - OAPA: when a move started by hand ends with an error, for example because the position stops changing or the controller does not answer in time, TPPA now sends the stop command. Previously it only stopped waiting and the controller finished the move on its own.

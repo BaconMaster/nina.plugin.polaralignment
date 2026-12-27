@@ -117,6 +117,8 @@ namespace NINA.Plugins.PolarAlignment {
                 Logger.Error(ex);
                 if (ex is TimeoutException) {
                     Notification.ShowError($"Movement timeout: {ex.Message}");
+                } else if (ex is MoveRefusedException) {
+                    Notification.ShowError(ex.Message);
                 }
                 return false;
             } finally {
@@ -141,6 +143,8 @@ namespace NINA.Plugins.PolarAlignment {
                 Logger.Error(ex);
                 if (ex is TimeoutException) {
                     Notification.ShowError($"Movement timeout: {ex.Message}");
+                } else if (ex is MoveRefusedException) {
+                    Notification.ShowError(ex.Message);
                 }
                 return false;
             } finally {
@@ -177,6 +181,8 @@ namespace NINA.Plugins.PolarAlignment {
                 Logger.Error(ex);
                 if (ex is TimeoutException) {
                     Notification.ShowError($"Movement timeout: {ex.Message}");
+                } else if (ex is MoveRefusedException) {
+                    Notification.ShowError(ex.Message);
                 }
             } finally {
                 await RunOnUi(() => IsNotMoving = true);
@@ -245,6 +251,8 @@ namespace NINA.Plugins.PolarAlignment {
                 Logger.Error(ex);
                 if (ex is TimeoutException) {
                     Notification.ShowError($"Movement timeout: {ex.Message}");
+                } else if (ex is MoveRefusedException) {
+                    Notification.ShowError(ex.Message);
                 }
             } finally {
                 await RunOnUi(() => IsNotMoving = true);

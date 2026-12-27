@@ -255,6 +255,10 @@ namespace NINA.Plugins.PolarAlignment {
 
         public virtual void RequestStop() { }
 
+        // Whether the reply to a command says the controller did not carry it out. Opt-in per
+        // system, as each one words its replies its own way.
+        protected virtual bool IsRefusal(string reply) => false;
+
         public async Task MoveRelative(Axis axis, int speed, float position, CancellationToken token) {
             await semaphore.WaitAsync(token);
             try {
@@ -282,10 +286,8 @@ namespace NINA.Plugins.PolarAlignment {
                 var commandedSteps = position * gearRatio;
                 var target = RoundTarget(checkProperty() + commandedSteps);
 
-                RecordEngagement(axis, position);
-
                 var command = $"$J=G91G21{axisCommand}{commandedSteps.ToString(CultureInfo.InvariantCulture)}F{speed.ToString(CultureInfo.InvariantCulture)}";
-                await ExecuteMove(command, checkProperty, target, speed, gearRatio, token);
+                await ExecuteMove(axis, command, position, checkProperty, target, speed, gearRatio, token);
             } finally {
                 semaphore.Release();
             }
@@ -296,14 +298,21 @@ namespace NINA.Plugins.PolarAlignment {
         /// one that is cancelled, stuck, timed out or no longer answered has to be stopped as well:
         /// once this method throws, nobody is watching the axis any more.
         /// </summary>
-        private async Task ExecuteMove(string command, Func<float> checkProperty, float target, int speed, float gearRatio, CancellationToken token) {
+        private async Task ExecuteMove(Axis axis, string command, float travel, Func<float> checkProperty, float target, int speed, float gearRatio, CancellationToken token) {
+            var previousDirection = LastDirectionOf(axis);
+            RecordEngagement(axis, travel);
             try {
                 Logger.Info($"Sending command: {command}");
                 var response = ExecuteWireCommand(command);
                 Logger.Info($"Response: {response}");
+                if (IsRefusal(response)) {
+                    // Nothing moved, so the axis still rests on the side it was on.
+                    RecordEngagement(axis, previousDirection == LastDirection.Positive ? 1 : -1);
+                    throw new MoveRefusedException($"{SystemName} refused the move: {response.Trim()}");
+                }
 
                 await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
-            } catch (Exception) when (SupportsStop) {
+            } catch (Exception ex) when (SupportsStop && ex is not MoveRefusedException) {
                 RequestStop();
                 throw;
             }
@@ -380,7 +389,6 @@ namespace NINA.Plugins.PolarAlignment {
                     Axis.YAxis => position - YPosition1,
                     _ => position - ZPosition1,
                 };
-                RecordEngagement(axis, travel);
 
                 var command = $"$J=G53{axisCommand}{rawTarget.ToString(CultureInfo.InvariantCulture)}F{speed.ToString(CultureInfo.InvariantCulture)}";
 
@@ -391,7 +399,7 @@ namespace NINA.Plugins.PolarAlignment {
                     _ => throw new ArgumentException("Invalid Axis"),
                 };
 
-                await ExecuteMove(command, checkProperty, target, speed, gearRatio, token);
+                await ExecuteMove(axis, command, travel, checkProperty, target, speed, gearRatio, token);
             } finally {
                 semaphore.Release();
             }
