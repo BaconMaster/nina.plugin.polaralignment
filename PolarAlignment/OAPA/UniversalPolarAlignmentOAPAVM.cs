@@ -1155,9 +1155,13 @@ namespace NINA.Plugins.PolarAlignment.OAPA {
                 var targetX = homeXController / XGearRatio;
                 var targetY = homeYController / YGearRatio;
                 Logger.Info($"OAPA moving to home position X={targetX:F2}, Y={targetY:F2} (controller {homeXController:F0}/{homeYController:F0})");
-                await upa.MoveAbsolute(Axis.XAxis, XSpeed, targetX, cts.Token).ConfigureAwait(false);
+                // STOP is checked between the moves, not given to them: a move that is stopped has to
+                // be watched until the axis rests, or the panel unlocks while it is still slowing down.
+                cts.Token.ThrowIfCancellationRequested();
+                await upa.MoveAbsolute(Axis.XAxis, XSpeed, targetX, token).ConfigureAwait(false);
+                cts.Token.ThrowIfCancellationRequested();
                 azimuthArrived = true;
-                await upa.MoveAbsolute(Axis.YAxis, YSpeed, targetY, cts.Token).ConfigureAwait(false);
+                await upa.MoveAbsolute(Axis.YAxis, YSpeed, targetY, token).ConfigureAwait(false);
             } catch (OperationCanceledException) {
                 Logger.Info($"OAPA move to home cancelled; {Arrived(azimuthArrived)}");
             } catch (Exception ex) {
