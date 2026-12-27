@@ -22,7 +22,9 @@ namespace NINA.Plugins.PolarAlignment.Test {
         private sealed class ScriptedLink : ISerialLink {
             private readonly Queue<string> pending = new();
             private bool dead;
+            public readonly List<string> Commands = new();
             public bool KillOnNextPoll;
+            public bool Jammed;
             public float Y;
             public int ReopenCalls { get; private set; }
 
@@ -39,7 +41,8 @@ namespace NINA.Plugins.PolarAlignment.Test {
                     pending.Enqueue($"<Idle|MPos:0.00,{Y.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)},0.00|>");
                     pending.Enqueue("ok");
                 } else {
-                    if (text.StartsWith("$J=G91G21Y")) {
+                    Commands.Add(text);
+                    if (!Jammed && text.StartsWith("$J=G91G21Y")) {
                         var body = text.Substring("$J=G91G21Y".Length);
                         Y += float.Parse(body.Substring(0, body.IndexOf('F')), System.Globalization.CultureInfo.InvariantCulture);
                     }
@@ -82,6 +85,17 @@ namespace NINA.Plugins.PolarAlignment.Test {
 
             await act.Should().ThrowAsync<InvalidOperationException>("the failure reaches the caller as it always did");
             link.ReopenCalls.Should().Be(0);
+        }
+
+        [Test]
+        public async Task AStuckMove_SendsNoStop_ForASystemThatDoesNotOptIn() {
+            var link = new ScriptedLink { Jammed = true };
+            var system = new DefaultSystem(link);
+
+            var act = () => system.MoveRelative(Axis.YAxis, 700, 10f, CancellationToken.None);
+
+            await act.Should().ThrowAsync<TimeoutException>();
+            link.Commands.Should().Equal(new[] { "$J=G91G21Y10F700" }, "a controller without a stop command must not be sent one");
         }
 
         [Test]

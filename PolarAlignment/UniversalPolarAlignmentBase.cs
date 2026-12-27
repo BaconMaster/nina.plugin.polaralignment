@@ -285,13 +285,27 @@ namespace NINA.Plugins.PolarAlignment {
                 RecordEngagement(axis, position);
 
                 var command = $"$J=G91G21{axisCommand}{commandedSteps.ToString(CultureInfo.InvariantCulture)}F{speed.ToString(CultureInfo.InvariantCulture)}";
-                Logger.Info($"Sending command: {command}");
-                var ok = ExecuteWireCommand(command);
-                Logger.Info($"Response: {ok}");
-
-                await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
+                await ExecuteMove(command, checkProperty, target, speed, gearRatio, token);
             } finally {
                 semaphore.Release();
+            }
+        }
+
+        /// <summary>
+        /// Sends a move and waits for it to finish. The controller finishes a move on its own, so
+        /// one that is cancelled, stuck, timed out or no longer answered has to be stopped as well:
+        /// once this method throws, nobody is watching the axis any more.
+        /// </summary>
+        private async Task ExecuteMove(string command, Func<float> checkProperty, float target, int speed, float gearRatio, CancellationToken token) {
+            try {
+                Logger.Info($"Sending command: {command}");
+                var response = ExecuteWireCommand(command);
+                Logger.Info($"Response: {response}");
+
+                await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
+            } catch (Exception) when (SupportsStop) {
+                RequestStop();
+                throw;
             }
         }
 
@@ -369,9 +383,6 @@ namespace NINA.Plugins.PolarAlignment {
                 RecordEngagement(axis, travel);
 
                 var command = $"$J=G53{axisCommand}{rawTarget.ToString(CultureInfo.InvariantCulture)}F{speed.ToString(CultureInfo.InvariantCulture)}";
-                Logger.Info($"Sending command: {command}");
-                var ok = ExecuteWireCommand(command);
-                Logger.Info($"Response: {ok}");
 
                 Func<float> checkProperty = axis switch {
                     Axis.XAxis => () => XPosition,
@@ -380,7 +391,7 @@ namespace NINA.Plugins.PolarAlignment {
                     _ => throw new ArgumentException("Invalid Axis"),
                 };
 
-                await WaitForMoveCompletion(checkProperty, target, speed, gearRatio, token);
+                await ExecuteMove(command, checkProperty, target, speed, gearRatio, token);
             } finally {
                 semaphore.Release();
             }

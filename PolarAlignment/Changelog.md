@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 2.2.10.0
+
+- OAPA: when a move started by hand ends with an error, for example because the position stops changing or the controller does not answer in time, TPPA now sends the stop command. Previously it only stopped waiting and the controller finished the move on its own.
+
 ## Version 2.2.9.0
 
 - Converted weather relative humidity from percent (0–100%) to the 0–1 fraction expected by atmospheric refraction calculations, with fallback for invalid readings.
