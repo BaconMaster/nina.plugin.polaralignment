@@ -209,6 +209,45 @@ namespace NINA.Plugins.PolarAlignment.Test {
             Func<Task> act = () => oapa.MoveRelative(Axis.XAxis, 1000, 1.5f, CancellationToken.None);
 
             await act.Should().ThrowAsync<TimeoutException>();
+            link.Commands.Last().Should().Be("!", "a motor that looks stuck must not be left running");
+        }
+
+        [Test]
+        public async Task AMoveWhoseStatusIsNotAnswered_StopsTheMotors() {
+            var link = Link();
+            var oapa = Connect(link);
+            link.OnCommand = cmd => { if (cmd.StartsWith("$J=")) { link.State = "Run"; } };
+            link.OnPoll = () => { if (link.State == "Run") { throw new TimeoutException("no reply"); } };
+            link.Writes.Clear();
+
+            Func<Task> act = () => oapa.MoveRelative(Axis.XAxis, 1000, 100f, CancellationToken.None);
+
+            await act.Should().ThrowAsync<TimeoutException>();
+            link.Commands.Last().Should().Be("!", "nobody follows the move any more");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task CancellingAMove_StopsTheMotors(bool relative) {
+            var link = Link();
+            var oapa = Connect(link);
+            using var cts = new CancellationTokenSource();
+            link.OnCommand = cmd => { if (cmd.StartsWith("$J=")) { link.State = "Run"; } };
+            link.OnPoll = () => {
+                if (link.State != "Run") { return; }
+                link.X += 5f;
+                if (link.X >= 10f) { cts.Cancel(); }
+            };
+            link.Writes.Clear();
+
+            Func<Task> act = () => relative
+                ? oapa.MoveRelative(Axis.XAxis, 1000, 100f, cts.Token)
+                : oapa.MoveAbsolute(Axis.XAxis, 1000, 100f, cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            link.Commands.Should().HaveCount(2);
+            link.Commands.First().Should().StartWith("$J=");
+            link.Commands.Last().Should().Be("!", "the controller finishes the move unless it is told to stop");
         }
     }
 }
